@@ -3,7 +3,7 @@
   "id": "chatdummy",
   "version": "${version}",
   "name": "ChatDummy",
-  "description": "An AI chat companion you can talk to from Minecraft chat.",
+  "description": "An offline rule-based chatbot for Minecraft chat.",
   "authors": ["Zyvex"],
   "contact": {
     "sources": "https://github.com/zyvex95-oss/Minecraft-ChatBuddy2"
