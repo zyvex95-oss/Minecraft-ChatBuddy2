@@ -12,8 +12,11 @@
 .brand{text-align:center;color:#596254;font-weight:900;letter-spacing:7px;font-size:23px;margin:0 0 18px}
 .screen-wrap{background:#71816b;padding:10px;border-radius:12px;box-shadow:inset 0 3px 8px #253126}
 .screen{background:var(--screen);color:var(--ink);border:3px solid #53634d;border-radius:4px;padding:10px;position:relative}
-.hud{display:flex;justify-content:space-between;font-family:monospace;font-weight:bold;font-size:14px;margin-bottom:8px}
+.hud{display:flex;justify-content:space-between;font-family:monospace;font-weight:bold;font-size:14px;margin-bottom:5px}
+.difficulty{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 7px;color:#263b29;font:bold 11px monospace;letter-spacing:1px}
+.difficulty select{background:#dce8b7;color:#243b2b;border:1px solid #71865a;border-radius:4px;padding:4px 7px;font:bold 11px monospace}
 canvas{display:block;width:100%;aspect-ratio:1;background:#bdcf91;border:2px solid #53634d;image-rendering:pixelated;touch-action:none}
+.overlay[hidden]{display:none!important}
 .overlay{position:absolute;inset:35px 10px 10px;background:#c7d6a0eF;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#1b2a1c;padding:16px}
 .overlay h2{font-family:monospace;font-size:25px;margin:0 0 8px}.overlay p{font:14px monospace;line-height:1.5;margin:0 0 14px}
 button{border:0;cursor:pointer;touch-action:manipulation;font-weight:900}
@@ -34,6 +37,7 @@ button{border:0;cursor:pointer;touch-action:manipulation;font-weight:900}
   <section class="screen-wrap">
     <div class="screen">
       <div class="hud"><span>SCORE: <b id="score">000</b></span><span>BEST: <b id="best">000</b></span></div>
+      <div class="difficulty">LEVEL <select id="difficulty" aria-label="Difficulty"><option value="easy">EASY</option><option value="normal" selected>NORMAL</option><option value="difficult">DIFFICULT</option></select></div>
       <canvas id="game" width="300" height="300" aria-label="Snake game board"></canvas>
       <div class="overlay" id="overlay">
         <h2 id="headline">SNAKE II</h2>
@@ -56,6 +60,8 @@ button{border:0;cursor:pointer;touch-action:manipulation;font-weight:900}
 const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),N=15,S=20;
 const scoreEl=document.getElementById('score'),bestEl=document.getElementById('best'),overlay=document.getElementById('overlay'),headline=document.getElementById('headline'),message=document.getElementById('message'),startBtn=document.getElementById('start'),pauseBtn=document.getElementById('pause');
 let snake,dir,next,food,score,best=0,timer=null,running=false,paused=false;
+const difficulty=document.getElementById('difficulty'),speeds={easy:240,normal:145,difficult:75};
+function startTimer(){stop();timer=setInterval(update,speeds[difficulty.value])}
 try{best=Number(localStorage.getItem('nokiaSnakeBest'))||0}catch(e){}
 const pad=n=>String(n).padStart(3,'0');bestEl.textContent=pad(best);
 function placeFood(){do{food={x:Math.floor(Math.random()*N),y:Math.floor(Math.random()*N)}}while(snake.some(p=>p.x===food.x&&p.y===food.y))}
@@ -73,13 +79,14 @@ function update(){
  draw();
 }
 function stop(){clearInterval(timer);timer=null}
-function begin(){stop();snake=[{x:7,y:7},{x:6,y:7},{x:5,y:7}];dir={x:1,y:0};next={x:1,y:0};score=0;scoreEl.textContent='000';placeFood();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='PAUSE';draw();timer=setInterval(update,145)}
+function begin(){stop();snake=[{x:7,y:7},{x:6,y:7},{x:5,y:7}];dir={x:1,y:0};next={x:1,y:0};score=0;scoreEl.textContent='000';placeFood();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='PAUSE';draw();startTimer()}
 function end(){stop();running=false;headline.textContent='GAME OVER';message.innerHTML='SCORE: '+pad(score)+'<br>One more round?';startBtn.textContent='PLAY AGAIN';overlay.hidden=false}
 function setDirection(name){const dirs={up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}},d=dirs[name];if(!d||!running||paused)return;if(d.x===-dir.x&&d.y===-dir.y)return;next=d}
-function togglePause(){if(!running)return;if(paused){paused=false;timer=setInterval(update,145);overlay.hidden=true;pauseBtn.textContent='PAUSE'}else{paused=true;stop();headline.textContent='PAUSED';message.textContent='Take a breath.';startBtn.textContent='RESUME';overlay.hidden=false;pauseBtn.textContent='RESUME'}}
+function togglePause(){if(!running)return;if(paused){paused=false;startTimer();overlay.hidden=true;pauseBtn.textContent='PAUSE'}else{paused=true;stop();headline.textContent='PAUSED';message.textContent='Take a breath.';startBtn.textContent='RESUME';overlay.hidden=false;pauseBtn.textContent='RESUME'}}
 startBtn.addEventListener('click',()=>{if(running&&paused){togglePause();return}begin()});
 pauseBtn.addEventListener('click',togglePause);document.getElementById('restart').addEventListener('click',begin);
 document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();setDirection(b.dataset.dir)}));
+difficulty.addEventListener('change',()=>{if(running&&!paused)startTimer()});
 window.addEventListener('keydown',e=>{const keys={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};if(keys[e.key]){e.preventDefault();setDirection(keys[e.key])}if(e.key===' '){e.preventDefault();togglePause()}});
 let touchX=0,touchY=0;canvas.addEventListener('touchstart',e=>{touchX=e.changedTouches[0].clientX;touchY=e.changedTouches[0].clientY},{passive:true});canvas.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-touchX,dy=e.changedTouches[0].clientY-touchY;if(Math.max(Math.abs(dx),Math.abs(dy))>20)setDirection(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'))},{passive:true});
 snake=[{x:7,y:7},{x:6,y:7},{x:5,y:7}];dir={x:1,y:0};food={x:10,y:7};draw();
