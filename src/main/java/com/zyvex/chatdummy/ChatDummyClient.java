@@ -1,192 +1,107 @@
 package com.zyvex.chatdummy;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Locale;
+import java.util.Random;
 
 public final class ChatDummyClient implements ClientModInitializer {
     private static final String PREFIX = "!dummy";
-    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "ChatDummy-AI");
-        thread.setDaemon(true);
-        return thread;
-    });
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(15))
-            .build();
-    private static final List<JsonObject> HISTORY = new ArrayList<>();
-    private static final int MAX_HISTORY_MESSAGES = 20;
-    private static final Path CONFIG_PATH =
-            FabricLoader.getInstance().getConfigDir().resolve("chatdummy.json");
-
-    private static Settings settings;
+    private static final Random RANDOM = new Random();
+    private static String playerName = "";
+    private static int chats = 0;
 
     @Override
     public void onInitializeClient() {
-        settings = loadSettings();
-
         ClientSendMessageEvents.ALLOW_CHAT.register(message -> {
             if (!message.equals(PREFIX) && !message.startsWith(PREFIX + " ")) {
                 return true;
             }
 
-            String prompt = message.length() == PREFIX.length()
-                    ? ""
-                    : message.substring(PREFIX.length()).trim();
+            String input = message.length() == PREFIX.length()
+                    ? "" : message.substring(PREFIX.length()).trim();
 
-            if (prompt.equalsIgnoreCase("clear")) {
-                HISTORY.clear();
-                tell("Conversation cleared.");
-            } else if (prompt.isBlank() || prompt.equalsIgnoreCase("help")) {
-                tell("Use !dummy <message> to talk, or !dummy clear to reset the conversation.");
+            if (input.isBlank() || input.equalsIgnoreCase("help")) {
+                reply("Hey! I'm ChatDummy. Try saying hello, asking how I am, telling me your name, or asking for a joke. Use !dummy clear to reset me.");
+            } else if (input.equalsIgnoreCase("clear")) {
+                playerName = "";
+                chats = 0;
+                reply("Memory cleared. Fresh start!");
             } else {
-                askDummy(prompt);
+                chats++;
+                reply(answer(input));
             }
 
-            // Keep private prompts and replies out of the multiplayer server chat.
+            // Commands are handled locally and never sent to the multiplayer server.
             return false;
         });
 
-        System.out.println("[ChatDummy] Ready. Type !dummy <message> in chat.");
+        System.out.println("[ChatDummy] Offline companion ready. Type !dummy help in chat.");
     }
 
-    private static void askDummy(String prompt) {
-        if (settings.apiKey.isBlank()) {
-            tell("Not configured yet. Add your AI service URL, model, and API key to config/chatdummy.json.");
-            return;
-        }
+    private static String answer(String input) {
+        String text = input.toLowerCase(Locale.ROOT);
+        String name = Minecraft.getInstance().getUser().getName();
 
-        tell("Thinking...");
-        WORKER.submit(() -> {
-            try {
-                HISTORY.add(message("user", prompt));
-
-                JsonObject requestBody = new JsonObject();
-                requestBody.addProperty("model", settings.model);
-
-                JsonArray messages = new JsonArray();
-                JsonObject system = message("system", settings.systemPrompt);
-                messages.add(system);
-                for (JsonObject item : HISTORY) {
-                    messages.add(item);
-                }
-                requestBody.add("messages", messages);
-
-                HttpRequest request = HttpRequest.newBuilder()
-                        .uri(URI.create(settings.endpoint))
-                        .timeout(Duration.ofSeconds(60))
-                        .header("Content-Type", "application/json")
-                        .header("Authorization", "Bearer " + settings.apiKey)
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody.toString()))
-                        .build();
-
-                HttpResponse<String> response = HTTP.send(
-                        request, HttpResponse.BodyHandlers.ofString());
-
-                if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                    HISTORY.remove(HISTORY.size() - 1);
-                    tell("AI service returned HTTP " + response.statusCode()
-                            + ". Check the endpoint, model, and account settings.");
-                    return;
-                }
-
-                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
-                String reply = json.getAsJsonArray("choices")
-                        .get(0).getAsJsonObject()
-                        .getAsJsonObject("message")
-                        .get("content").getAsString()
-                        .trim();
-
-                HISTORY.add(message("assistant", reply));
-                while (HISTORY.size() > MAX_HISTORY_MESSAGES) {
-                    HISTORY.remove(0);
-                }
-
-                tell(reply.isBlank() ? "(The AI returned an empty reply.)" : reply);
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                tell("Request interrupted.");
-            } catch (Exception exception) {
-                tell("Couldn't reach the AI service. Check your internet and config/chatdummy.json.");
-                System.err.println("[ChatDummy] Request failed: " + exception.getClass().getSimpleName());
+        if (containsAny(text, "my name is ", "call me ")) {
+            int start = text.contains("my name is ") ? text.indexOf("my name is ") + 11
+                    : text.indexOf("call me ") + 8;
+            String supplied = input.substring(Math.min(start, input.length())).trim();
+            if (!supplied.isBlank()) {
+                playerName = supplied.replaceAll("[.!?]+$", "");
+                return "Nice to meet you, " + playerName + "! I'll remember that until you leave or clear me.";
             }
-        });
+        }
+        if (containsAny(text, "hello", "hi", "hey", "yo", "sup")) {
+            return pick("Hey " + name + "! What's going on?", "Yo! Nice to see you. What are we doing today?", "Hey hey! How's your Minecraft world going?");
+        }
+        if (containsAny(text, "how are you", "how're you", "how r u", "you good")) {
+            return pick("I'm doing great for a bunch of code. How about you?", "All good here! Just hanging out in your chat.", "Pretty good! Better now that we've got a conversation going.");
+        }
+        if (containsAny(text, "your name", "who are you")) {
+            return "I'm ChatDummy, your little offline Minecraft chat companion.";
+        }
+        if (containsAny(text, "joke", "make me laugh", "something funny")) {
+            return pick("Why did the creeper visit the library? It wanted to blow people's minds.", "I tried mining Bitcoin. I only found cobblestone.", "Why are skeletons bad at school? They have no body to study with.");
+        }
+        if (containsAny(text, "minecraft", "creeper", "ender dragon", "diamonds", "nether")) {
+            return pick("Minecraft is basically 10% building and 90% wondering where you put your tools.", "A creeper is just a hug that comes with consequences.", "What's your favourite thing to do in Minecraft: build, explore, or fight?");
+        }
+        if (containsAny(text, "thank", "thx", "ty")) {
+            return pick("No problem!", "Anytime!", "You're welcome. That's what chat buddies are for.");
+        }
+        if (containsAny(text, "bye", "goodbye", "see ya", "cya")) {
+            return "See you later! I'll be here when you type !dummy again.";
+        }
+        if (containsAny(text, "what can you do", "help me", "commands")) {
+            return "I'm a simple offline bot. I can respond to greetings, small talk, Minecraft topics and jokes. Type !dummy help for commands.";
+        }
+        if (text.contains("?")) {
+            return pick("Hmm, I'm not clever enough to know that one yet. 😅", "That's a good question. My offline brain doesn't know the answer yet.", "I wish I had a bigger brain! I'm a small rule-based bot.");
+        }
+        return pick("Interesting! Tell me a little more.", "I hear you. What happened next?", "Haha, fair enough.", "I'm still learning how to chat. Try asking me about Minecraft or tell me a joke.", "Gotcha! What are you up to in the game?");
     }
 
-    private static JsonObject message(String role, String content) {
-        JsonObject item = new JsonObject();
-        item.addProperty("role", role);
-        item.addProperty("content", content);
-        return item;
+    private static boolean containsAny(String text, String... words) {
+        for (String word : words) {
+            if (text.contains(word)) return true;
+        }
+        return false;
     }
 
-    private static void tell(String text) {
-        String safeText = text.length() > 900 ? text.substring(0, 900) + "..." : text;
+    private static String pick(String... options) {
+        return options[RANDOM.nextInt(options.length)];
+    }
+
+    private static void reply(String message) {
         Minecraft client = Minecraft.getInstance();
         client.execute(() -> {
             if (client.gui != null) {
-                client.gui.getChat().addMessage(Component.literal("[ChatDummy] " + safeText));
+                client.gui.getChat().addMessage(Component.literal("[ChatDummy] " + message));
             }
         });
-    }
-
-    private static Settings loadSettings() {
-        try {
-            Files.createDirectories(CONFIG_PATH.getParent());
-            if (Files.notExists(CONFIG_PATH)) {
-                Settings defaults = new Settings();
-                Files.writeString(CONFIG_PATH, defaults.toJson().toString());
-                return defaults;
-            }
-
-            JsonObject json = JsonParser.parseString(Files.readString(CONFIG_PATH)).getAsJsonObject();
-            Settings loaded = new Settings();
-            loaded.endpoint = json.has("endpoint") ? json.get("endpoint").getAsString() : loaded.endpoint;
-            loaded.model = json.has("model") ? json.get("model").getAsString() : loaded.model;
-            loaded.apiKey = json.has("apiKey") ? json.get("apiKey").getAsString() : "";
-            loaded.systemPrompt = json.has("systemPrompt")
-                    ? json.get("systemPrompt").getAsString()
-                    : loaded.systemPrompt;
-            return loaded;
-        } catch (Exception exception) {
-            System.err.println("[ChatDummy] Could not load config: " + exception.getMessage());
-            return new Settings();
-        }
-    }
-
-    private static final class Settings {
-        private String endpoint = "https://api.openai.com/v1/chat/completions";
-        private String model = "gpt-4o-mini";
-        private String apiKey = "";
-        private String systemPrompt =
-                "You are ChatDummy, a friendly, concise Minecraft chat companion. "
-                + "Reply naturally, keep most answers short, and remember the conversation context.";
-
-        private JsonObject toJson() {
-            JsonObject json = new JsonObject();
-            json.addProperty("endpoint", endpoint);
-            json.addProperty("model", model);
-            json.addProperty("apiKey", apiKey);
-            json.addProperty("systemPrompt", systemPrompt);
-            return json;
-        }
     }
 }
